@@ -1,0 +1,28 @@
+; Copy to idm.ini next to idmrs(.exe). Empty values are ignored.
+[download]
+path = c:\DOWNLOADS
+confirm =
+
+[data]
+user_agent =
+
+[debug]
+verbose =
+
+[server]
+host =
+port =
+token =
+no_webui =
+job_ttl =
+jobs_file =
+no_persist =
+
+[agent]
+url =
+token =
+
+[watcher]
+log_dir =
+interval =
+disable =

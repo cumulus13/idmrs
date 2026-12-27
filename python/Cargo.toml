@@ -1,0 +1,22 @@
+[package]
+name = "idmrs-python"
+version = "0.2.0"
+edition = "2021"
+authors = ["Hadi Cahyadi <cumulus13@gmail.com>"]
+description = "Python bindings for idmrs"
+license = "MIT"
+repository = "https://github.com/cumulus13/idmrs"
+publish = false
+
+[lib]
+name = "_idmrs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+idmrs = { path = "..", version = "0.2.0" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+pythonize = "0.30"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }

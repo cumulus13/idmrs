@@ -1,143 +1,161 @@
 # idmrs
 
-Command line downloader **and Rust library** for **Internet Download
-Manager (IDM)** on Windows. Port of [pyidm](https://github.com/cumulus13/pyidm)
-(`idm/idm.py`).
+Command line downloader, **Rust library** and HTTP **agent** for Internet Download Manager (IDM).
+Rust port of [pyidm](https://github.com/cumulus13/pyidm) 0.58.11.
 
-Sends a link to IDM via COM automation (`CIDMLinkTransmitter` /
-`SendLinkToIDM2`), exactly like the Python original does through `comtypes`,
-but with no Python runtime required.
+- Send links to IDM (referrer, cookies, post data, credentials, user agent, save path, add-only).
+- Agent server (`--server`, Windows) with web panel, job queue and persistence.
+- Python module (PyO3).
+- Agent client (`--agent`) for Windows, Linux and macOS.
+- Completion tracking by reading IDM's log files (`--wait`).
+- Single binary, no Python.
 
-> Windows only — IDM itself is a Windows-only application, so this tool
-> refuses to run (with a clear error) on Linux/macOS, same as `idm.py`.
-> The crate still *builds* cross-platform (so other crates depending on it
-> aren't forced onto Windows), it just can't actually talk to IDM elsewhere.
+```mermaid
+flowchart LR
+    C["CLI -A / curl / browser"] -->|HTTP| H["HTTP handler<br/>auth + validation"]
+    H --> Q[(queue)] --> W["COM worker thread"] -->|SendLinkToIDM2| I[(IDM)]
+    I -->|writes| L[(log files)] -->|tail| T[log watcher] --> J[(jobs)]
+    J <--> F[(jobs.json)]
+    H -.-> J
+```
 
-## Install (CLI)
+## Install
 
 ```
 cargo install idmrs
 ```
 
-Or download a prebuilt binary from [Releases](https://github.com/cumulus13/idmrs/releases).
+or build from source: `cargo build --release`.
 
-## Use as a library
+## Usage
 
-Add it to your `Cargo.toml`:
+```
+idmrs "http://host/file.zip" -p D:\Downloads -o name.zip -r http://host/ -ua "Mozilla/5.0"
+idmrs c                      # link(s) from the clipboard
+idmrs links.txt -a           # one link per line, '#' = comment; add only
+idmrs URL -w                 # wait; exit 0 complete, 2 otherwise
 
-```toml
-[dependencies]
-idmrs = "0.1.20"
+idmrs --server                                   # 127.0.0.1:8899, loopback only
+idmrs --server --host 0.0.0.0 --token SECRET     # a token is required off loopback
+idmrs -A 192.168.1.10:8899 --agent-token SECRET URL -w
 ```
 
+`idmrs --help` lists every option.
+
+## Configuration
+
+`idm.ini` next to the executable (see `idm.ini.example`), written with
+`idmrs --config section:option:value`; `idmrs --config doc` lists the names.
+
+Precedence: command line, then `PYIDM_TOKEN` (tokens only), then `idm.ini`, then the environment
+variable `SECTION_OPTION` (e.g. `AGENT_URL`), then the default. `./.env` is loaded and overrides the shell.
+
+## Web panel
+
+Open `http://127.0.0.1:8899/` while `idmrs --server` runs.
+
+- Speed graph, counters, filters, dark / light / auto theme, works on phones.
+- Queue: pause, hold, resume, retry, reorder, and a slot limit (needs IDM log tracking).
+- Remove, delete with file, purge. A file is deleted only when IDM's own log named it, the job is
+  complete, and the file was written after the job was sent.
+- Notification center, browser notifications (https or localhost only), ntfy, Growl (GNTP),
+  Telegram and webhook.
+- Login: `idmrs --set-password` or the Settings tab; `idmrs --reset-password` removes it (restart the
+  agent). The API token also works for signing in. Passwords are stored as argon2id hashes,
+  5 failed logins per 5 minutes per address.
+- Once a password is set, API clients without a browser session need `--token`.
+- `panel.json` (next to `jobs.json`) holds the password hash and notification secrets. It is mode
+  0600 on Unix; on Windows it has the permissions of your profile folder.
+
+**Limits.** The queue is the agent's own: after a link is handed to IDM, pausing, stopping or deleting
+it in IDM is not possible through IDM's COM interface. There is no percentage or ETA because the logs
+read here carry no total size. Speed is the growth of the log's `downl` counter, taken as bytes.
+Finished jobs disappear after `[server] job_ttl` seconds (default 3600; 0 keeps them).
+
+Traffic is plain HTTP. Outside a trusted LAN put a TLS reverse proxy or a VPN in front.
+
+## Python
+
+```
+pip install idmrs
+```
+
+See [python/README.md](python/README.md). Build locally with `cd python && maturin build --release`.
+
+## HTTP API
+
+| Endpoint | Auth | Description |
+| --- | --- | --- |
+| `GET /`, `/ui` | no | web UI |
+| `GET /health` | no | `{"status","version","pending","watcher"}` |
+| `POST /send`, `POST /add` | yes | `{"url" or "urls", path, output, referrer, cookie, post_data, username, password, confirm, user_agent, add_only}` returns 202 `{"queued","jobs"}` |
+| `GET /jobs`, `GET /jobs/<id>` | yes | job(s) |
+| `DELETE /jobs/<id>`, `POST /jobs/clear` | yes | remove from the list (IDM is not touched) |
+| `GET /downloads` | yes | every download in IDM's logs |
+
+Auth is `X-Token` or `Authorization: Bearer`. Without a token only loopback `Host` and same-origin
+requests are accepted. POST needs `Content-Type: application/json`. Traffic is plain HTTP: use a VPN
+or TLS reverse proxy outside a trusted LAN. The client accepts `https://` agent URLs.
+
+States: `queued sending sent added connecting downloading finishing complete error cancelled removed
+failed interrupted lost`.
+
+`jobs.json` (`%APPDATA%\idmrs\jobs.json`, `~/.idmrs/jobs.json`) never contains passwords, user names,
+cookies, post data or referrer.
+
+Run at logon (same user session as IDM):
+
+```
+schtasks /Create /SC ONLOGON /TN idmrs-agent /TR "C:\path\idmrs.exe --server" /RL LIMITED
+```
+
+## Library
+
 ```rust
-use idmrs::{DownloadMode, SendLinkRequest};
+use idmrs::{AgentClient, DownloadMode, SendLinkRequest, SendOptions};
+use std::time::Duration;
 
 fn main() -> anyhow::Result<()> {
-    let req = SendLinkRequest::new("https://example.com/file.zip")
-        .path_to_save(r"D:\Downloads")
-        .user_agent("Mozilla/5.0")
-        .mode(DownloadMode::AddOnly); // queue it without starting the download
-
+    // local IDM (Windows)
+    let req = SendLinkRequest::new("http://host/a.iso").mode(DownloadMode::AddOnly);
     idmrs::send_link(&req)?;
+
+    // through an agent (any OS)
+    let agent = AgentClient::new("192.168.1.10:8899", Some("SECRET".into()));
+    let ids = agent.send(&["http://host/b.iso".into()], &SendOptions::default())?;
+    for (id, view) in agent.wait(&ids, Some(Duration::from_secs(3600)))? {
+        println!("{id}: {}", view.state);
+    }
     Ok(())
 }
 ```
 
-Other public items: `idmrs::Config` (reads/writes the same `idm.ini` the CLI
-uses) and `idmrs::bring_to_top()` (brings IDM's window to the foreground).
-Everything not gated to Windows compiles on any target; `send_link` and
-`bring_to_top` are no-ops / errors off-Windows since IDM doesn't exist there.
+`AgentServer` accepts any `Downloader` implementation, and `LogWatcher` can be used on its own.
 
-Full API docs: `cargo doc --open` (or docs.rs once published).
+## Differences from pyidm
 
-## CLI Usage
+- `--config` writes `idm.ini` next to the executable.
+- With `-w`, a link IDM rejects counts as failed immediately instead of waiting for the timeout.
+- `DELETE /jobs/<id>` on a queued job cancels it (pyidm still sends it), and links that were never
+  sent are still queued after a restart, unless they carried credentials.
+- The server prints its banner only after the port is bound, limits itself to 256 connections and
+  times out idle ones after 30 s.
+- `jobs.json` lives in an `idmrs` folder (same format as pyidm's).
 
-```
-idmrs [OPTIONS] [URLS]...
-```
-
-| Flag | Description |
-|---|---|
-| `URLS` | One or more URLs to download, or `c` to read the URL from the clipboard |
-| `-p, --path <PATH>` | Directory to save into |
-| `-o, --output <NAME>` | Save with a different filename |
-| `-c, --confirm` | Ask for confirmation before download starts |
-| `-a, --add` | Add the link to IDM without starting the download |
-| `-r, --referrer <URL>` | Referrer URL |
-| `-C, --cookie <STRING>` | Cookie string |
-| `-D, --post-data <STRING>` | POST data string |
-| `-U, --username <USER>` | Username, if the download requires auth |
-| `-P, --password <PASS>` | Password, if the download requires auth |
-| `--user-agent <UA>` | Custom User-Agent string |
-| `--config <SECTION:OPTION:VALUE>` | Persist a setting to `idm.ini`, next to the executable |
-| `--config doc` | Print valid config section/option names |
-
-### Examples
+## Tests
 
 ```
-# Download a single URL
-idmrs https://example.com/file.zip
-
-# Grab the URL currently in the clipboard, save to D:\Downloads
-idmrs c -p D:\Downloads
-
-# Add without starting the download, with a custom user-agent
-idmrs https://example.com/file.zip --add --user-agent "Mozilla/5.0"
-
-# Persist a default download path
-idmrs --config download:path:D:\Downloads
-```
-
-## Config file (`idm.ini`)
-
-Stored next to the `idmrs.exe` binary. Recognized keys:
-
-```
-[download]
-path = D:\Downloads
-confirm = 0
-
-[data]
-user_agent = Mozilla/5.0 ...
-
-[debug]
-verbose = 0
-```
-
-Set any of these from the CLI with `--config section:option:value`,
-e.g. `idmrs --config download:confirm:1`.
-
-## Building from source
-
-```
-git clone https://github.com/cumulus13/idmrs
-cd idmrs
-cargo build --release --target x86_64-pc-windows-msvc
-```
-
-## Publishing (maintainers)
-
-Pushing a tag matching `v*.*.*` runs the release workflow: it builds and
-tests on Windows/Linux/macOS, then publishes to crates.io using the
-`CARGO_REGISTRY_TOKEN` repository secret, then cuts a GitHub Release.
-
-```
-git tag v0.1.0
-git push origin v0.1.0
+cargo test
+cargo build && cargo build --example mock_agent
+python3 tests/webui.py                # browser test; needs playwright + chromium
+python3 tests/parity.py ../pyidm      # compares with pyidm; needs envdot configset make_colors
 ```
 
 ## License
 
-MIT © Hadi Cahyadi <cumulus13@gmail.com>
-
-## 👤 Author
-        
-[Hadi Cahyadi](mailto:cumulus13@gmail.com)
-    
+MIT (c) [Hadi Cahyadi](mailto:cumulus13@gmail.com)
 
 [![Buy Me a Coffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/cumulus13)
-
 [![Donate via Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cumulus13)
- 
+
 [Support me on Patreon](https://www.patreon.com/cumulus13)

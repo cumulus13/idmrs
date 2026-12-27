@@ -1,5 +1,4 @@
 /target
-Cargo.lock
 *.ini
 
 # Added entries (12 items)
@@ -15,3 +14,8 @@ downloads/
 gitignore_backup/
 .pt/
 *sublime*
+.env
+__pycache__/
+*.so
+*.pyd
+dist/

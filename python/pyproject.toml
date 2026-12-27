@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "idmrs"
+dynamic = ["version"]
+description = "Drive Internet Download Manager (IDM) from Python: local COM, agent server and client, log watcher. Written in Rust."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Hadi Cahyadi", email = "cumulus13@gmail.com" }]
+requires-python = ">=3.9"
+keywords = ["idm", "download", "windows", "agent"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Internet :: File Transfer Protocol (FTP)",
+]
+
+[project.urls]
+Repository = "https://github.com/cumulus13/idmrs"
+
+[tool.maturin]
+module-name = "idmrs._idmrs"
+python-source = "."

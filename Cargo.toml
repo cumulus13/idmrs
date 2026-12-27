@@ -1,14 +1,18 @@
 [package]
 name = "idmrs"
-version = "0.1.20"
+version = "0.2.1"
 edition = "2021"
 authors = ["Hadi Cahyadi <cumulus13@gmail.com>"]
-description = "Drive Internet Download Manager (IDM) from Rust — usable as a CLI or as a library"
+description = "Drive Internet Download Manager (IDM) from Rust: CLI, library, HTTP agent server, web UI and download tracking"
 license = "MIT"
 repository = "https://github.com/cumulus13/idmrs"
 readme = "README.md"
-keywords = ["idm", "download", "windows", "cli"]
+keywords = ["idm", "download", "windows", "cli", "server"]
 categories = ["command-line-utilities", "api-bindings"]
+
+[workspace]
+members = ["python"]
+default-members = ["."]
 
 [lib]
 name = "idmrs"
@@ -30,16 +34,27 @@ anyhow = "1"
 thiserror = "1"
 colored = "2"
 arboard = { version = "3", default-features = false }
-ini = { version = "0.21", package = "rust-ini" }
-dirs = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
+ctrlc = { version = "3", features = ["termination"] }
+getrandom = "0.2"
+argon2 = "0.5"
+sha2 = "0.10"
+rpassword = "7"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_System_Registry",
     "Win32_System_Variant",
     "Win32_System_Ole",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Globalization",
-    "Win32_System_LibraryLoader",
 ] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

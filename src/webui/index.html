@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>idmrs</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<section id="login" class="center" hidden>
+  <form id="form-login" class="card narrow">
+    <h1>idmrs</h1>
+    <label>Password or API token <input id="l-pass" type="password" autocomplete="current-password" required></label>
+    <p id="l-error" class="error"></p>
+    <button class="btn primary">Sign in</button>
+  </form>
+</section>
+
+<div id="app" hidden>
+<header>
+  <b class="brand">⬇ idmrs</b>
+  <nav>
+    <button data-tab="downloads" class="tab">Downloads</button>
+    <button data-tab="events" class="tab">Notifications <span id="unread" class="pill" hidden></span></button>
+    <button data-tab="settings" class="tab">Settings</button>
+  </nav>
+  <span class="spacer"></span>
+  <span id="conn" class="muted"></span>
+  <button id="theme" class="btn" title="Theme"></button>
+  <button id="logout" class="btn" hidden>Sign out</button>
+</header>
+
+<main>
+<div id="warn" class="banner" hidden></div>
+
+<div data-page="downloads">
+  <section class="stats">
+    <div class="card wide"><small>Download speed</small><strong id="s-speed">0 B/s</strong></div>
+    <div class="card"><small>Active</small><strong id="s-active">0</strong></div>
+    <div class="card"><small>Queued</small><strong id="s-queued">0</strong></div>
+    <div class="card"><small>Completed</small><strong id="s-completed">0</strong></div>
+    <div class="card"><small>Failed</small><strong id="s-failed">0</strong></div>
+  </section>
+
+  <section class="card">
+    <div class="row"><h2>Speed (last 10 min)</h2><span class="spacer"></span><span class="muted">measured from IDM's log files</span></div>
+    <canvas id="chart" role="img" aria-label="Download speed graph"></canvas>
+    <div id="chart-tip" class="muted">&nbsp;</div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <button id="add" class="btn primary">+ Add downloads</button>
+      <button id="q-pause" class="btn">Pause queue</button>
+      <label class="inline">Slots <input id="q-max" type="number" min="0" max="100" title="0 = no limit"></label>
+    </div>
+    <div class="row" id="bulk">
+      <button class="btn" data-act="hold">Hold</button>
+      <button class="btn" data-act="resume">Resume</button>
+      <button class="btn" data-act="retry">Retry</button>
+      <button class="btn" data-act="top">Top</button>
+      <button class="btn" data-act="up">Up</button>
+      <button class="btn" data-act="down">Down</button>
+      <button class="btn" data-act="bottom">Bottom</button>
+      <button class="btn danger" data-act="remove">Remove</button>
+      <button class="btn danger" data-act="delete">Delete with file</button>
+      <span class="spacer"></span>
+      <button id="purge" class="btn">Purge…</button>
+    </div>
+    <div class="row" id="filters"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th><input id="all" type="checkbox" aria-label="Select all"></th><th>Name</th><th>State</th><th>Downloaded</th><th>Speed</th><th>Added</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p id="empty" class="muted pad">Nothing here.</p>
+    <p class="muted">Hold, order and slots apply to links still in this queue. Once a link is handed to IDM, pause or stop it in IDM: its COM interface offers no such control.</p>
+  </section>
+
+  <details class="card">
+    <summary>All downloads seen in IDM's logs</summary>
+    <div class="scroll"><table><thead><tr><th>File / URL</th><th>State</th><th>Downloaded</th><th>Speed</th></tr></thead><tbody id="idm-rows"></tbody></table></div>
+  </details>
+</div>
+
+<div data-page="events" hidden>
+  <section class="card">
+    <div class="row"><h2>Notification center</h2><span class="spacer"></span><button id="ask-notify" class="btn">Enable browser notifications</button></div>
+    <ul id="events"></ul>
+    <p class="muted">Kept in memory; cleared when the agent restarts.</p>
+  </section>
+</div>
+
+<div data-page="settings" hidden>
+  <form id="form-password" class="card">
+    <h2>Panel password</h2>
+    <p id="pw-hint" class="muted"></p>
+    <label id="pw-current">Current password <input id="p-current" type="password" autocomplete="current-password"></label>
+    <label>New password <input id="p-new" type="password" autocomplete="new-password" required></label>
+    <label>Repeat <input id="p-again" type="password" autocomplete="new-password" required></label>
+    <button class="btn primary">Save password</button>
+  </form>
+
+  <form id="form-notify" class="card">
+    <h2>Notifications</h2>
+    <fieldset><legend>Send when a download</legend>
+      <label class="inline"><input type="checkbox" name="events" value="completed"> completes</label>
+      <label class="inline"><input type="checkbox" name="events" value="failed"> fails</label>
+      <label class="inline"><input type="checkbox" name="events" value="removed"> is removed in IDM</label>
+    </fieldset>
+    <fieldset><legend>ntfy</legend>
+      <label>Server <input name="ntfy_url" placeholder="https://ntfy.sh"></label>
+      <label>Topic <input name="ntfy_topic"></label>
+      <label>Access token <input name="ntfy_token" type="password" data-secret autocomplete="off"></label>
+    </fieldset>
+    <fieldset><legend>Growl (GNTP)</legend>
+      <label>Host <input name="gntp_host" placeholder="127.0.0.1"></label>
+      <label>Port <input name="gntp_port" type="number" min="1" max="65535"></label>
+      <label>Password <input name="gntp_password" type="password" data-secret autocomplete="off"></label>
+    </fieldset>
+    <fieldset><legend>Telegram</legend>
+      <label>Bot token <input name="telegram_token" type="password" data-secret autocomplete="off"></label>
+      <label>Chat ID <input name="telegram_chat"></label>
+    </fieldset>
+    <fieldset><legend>Webhook (JSON POST)</legend>
+      <label>URL <input name="webhook_url" type="password" data-secret autocomplete="off"></label>
+    </fieldset>
+    <p class="muted">A secret left empty is kept. Type a single "-" to clear it.</p>
+    <div class="row"><button class="btn primary">Save</button><button type="button" id="test" class="btn">Save and send test</button></div>
+  </form>
+</div>
+</main>
+</div>
+
+<dialog id="dlg-add">
+  <form id="form-add">
+    <h2>Add downloads</h2>
+    <label>URLs, one per line <textarea id="a-urls" rows="6" required></textarea></label>
+    <div class="grid">
+      <label>Save to <input name="path" placeholder="agent default"></label>
+      <label>File name (single URL) <input name="output"></label>
+      <label>Referrer <input name="referrer"></label>
+      <label>User-Agent <input name="user_agent"></label>
+      <label>Cookie <input name="cookie"></label>
+      <label>POST data <input name="post_data"></label>
+      <label>Username <input name="username" autocomplete="off"></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password"></label>
+    </div>
+    <label class="inline"><input type="checkbox" name="add_only"> Only add to IDM, do not start</label>
+    <label class="inline"><input type="checkbox" name="confirm"> Show IDM's confirm dialog</label>
+    <p id="a-error" class="error"></p>
+    <div class="row end"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-purge">
+  <form id="form-purge">
+    <h2>Purge finished jobs</h2>
+    <label class="inline"><input type="checkbox" name="groups" value="completed" checked> Completed</label>
+    <label class="inline"><input type="checkbox" name="groups" value="failed"> Failed / removed</label>
+    <label class="inline"><input type="checkbox" name="groups" value="sent"> Sent / added (not tracked)</label>
+    <label class="inline"><input type="checkbox" name="delete_files"> Also delete completed files from disk</label>
+    <div class="row end"><button type="button" class="btn" data-close>Cancel</button><button class="btn danger">Purge</button></div>
+  </form>
+</dialog>
+<div id="toasts" aria-live="polite"></div>
+</body>
+</html>

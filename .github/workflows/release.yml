@@ -2,11 +2,10 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
-    branches: [ master ]
+    tags: ["v*.*.*"]
+    branches: [master]
   pull_request:
-    branches: [ master ]
+    branches: [master]
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,92 +16,140 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: idmrs.exe }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: idmrs }
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: idmrs }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry
-        uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Build
-        run: cargo build --release --verbose
-
-      - name: Test
-        run: cargo test --verbose
-
-      - name: Package release binary (Windows only)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
         run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
-          $zipName = "idmrs-$version-x86_64-pc-windows-msvc.zip"
-          Compress-Archive -Path target/release/idmrs.exe, README.md, LICENSE -DestinationPath $zipName
-          echo "ASSET_PATH=$zipName" >> $env:GITHUB_ENV
-
-      - name: Upload release binary artifact
-        if: matrix.os == 'windows-latest'
-        uses: actions/upload-artifact@v4
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          name="idmrs-$version-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" README.md LICENSE idm.ini.example "dist/$name/"
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@v4
         with:
-          name: idmrs-windows-binary
-          path: idmrs-*-x86_64-pc-windows-msvc.zip
+          name: idmrs-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
 
-  publish:
-    name: Publish to crates.io
-    needs: build
+  wheels:
+    name: Python wheel (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, target: x64, test: true }
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64, test: true }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64, test: true }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, test: true }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, test: false }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist --manifest-path python/Cargo.toml
+          manylinux: "2_28"
+      - name: Install and test the wheel
+        if: matrix.test
+        shell: bash
+        run: |
+          pip install --no-index --find-links dist idmrs
+          python -m unittest discover -s python/tests -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+
+  sdist:
+    name: Python sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist --manifest-path python/Cargo.toml
+      - name: Build from the sdist
+        run: pip install dist/*.tar.gz && python -c "import idmrs; print(idmrs.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  check-version:
+    name: Tag matches versions
+    needs: [build, wheels, sdist]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          for f in Cargo.toml python/Cargo.toml; do
+            v=$(grep -m1 '^version' "$f" | sed -E 's/version = "(.*)"/\1/')
+            [ "${GITHUB_REF_NAME#v}" = "$v" ] || { echo "::error::tag $GITHUB_REF_NAME != $f version $v"; exit 1; }
+          done
 
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Verify Cargo.toml version matches tag
-        shell: bash
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          CRATE_VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
-          echo "Tag version: $TAG_VERSION / Crate version: $CRATE_VERSION"
-          if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
-            echo "::error::Tag ($TAG_VERSION) and Cargo.toml version ($CRATE_VERSION) do not match"
-            exit 1
-          fi
-
-      - name: cargo publish (dry run)
-        run: cargo publish --dry-run
-
-      - name: cargo publish
+  publish:
+    name: Publish to crates.io
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish --locked -p idmrs
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "{wheel-*,sdist}"
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
 
   release:
     name: Create GitHub Release
-    needs: publish
+    needs: [publish, publish-pypi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Download Windows binary artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: idmrs-windows-binary
           path: dist
-
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/*.zip
+          files: dist/*
