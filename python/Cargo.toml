@@ -1,6 +1,6 @@
 [package]
 name = "idmrs-python"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 authors = ["Hadi Cahyadi <cumulus13@gmail.com>"]
 description = "Python bindings for idmrs"
@@ -15,7 +15,7 @@ test = false
 doctest = false
 
 [dependencies]
-idmrs = { path = "..", version = "0.2.3" }
+idmrs = { path = "..", version = "0.2.4" }
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
 pythonize = "0.30"
 serde = "1"
