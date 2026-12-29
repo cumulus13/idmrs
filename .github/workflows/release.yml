@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
-    branches: [master]
+    # branches: [master]
   pull_request:
     branches: [master]
 
@@ -103,7 +103,7 @@ jobs:
   check-version:
     name: Tag matches versions
     needs: [build, wheels, sdist]
-    if: always() && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -115,8 +115,11 @@ jobs:
 
   publish:
     name: Publish to crates.io
-    if: always()
-    needs: check-version
+    # Dilewati sementara karena CARGO_REGISTRY_TOKEN belum di-set.
+    # Saat siap aktifkan lagi, hapus `if: false` dan buka komentar baris `if:` di bawah:
+    # if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' && needs.build.result == 'success' }}
+    if: false
+    needs: [build, check-version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,7 +130,11 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    needs: check-version
+    # Dilewati sementara karena project belum di-setup di pypi.org.
+    # Saat siap aktifkan lagi, hapus `if: false` dan buka komentar baris `if:` di bawah:
+    # if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' && needs.wheels.result == 'success' && needs.sdist.result == 'success' }}
+    if: false
+    needs: [wheels, sdist, check-version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -135,13 +142,22 @@ jobs:
           path: dist
           pattern: "{wheel-*,sdist}"
           merge-multiple: true
+      - name: Verify Python distributions
+        shell: bash
+        run: |
+          if [ ! -d dist ] || [ -z "$(ls -A dist)" ]; then
+            echo "::error::No Python distributions downloaded"
+            exit 1
+          fi
+          ls -lh dist
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
 
   release:
     name: Create GitHub Release
-    # needs: [publish, publish-pypi]
+    needs: [build, wheels, sdist, check-version]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -150,7 +166,16 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Verify downloaded artifacts
+        shell: bash
+        run: |
+          if [ ! -d dist ] || [ -z "$(ls -A dist)" ]; then
+            echo "::error::No artifacts downloaded"
+            exit 1
+          fi
+          ls -lh dist
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: dist/*
