@@ -1,6 +1,6 @@
 [package]
 name = "idmrs"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2021"
 authors = ["Hadi Cahyadi <cumulus13@gmail.com>"]
 description = "Drive Internet Download Manager (IDM) from Rust: CLI, library, HTTP agent server, web UI and download tracking"

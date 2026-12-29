@@ -115,11 +115,9 @@ jobs:
 
   publish:
     name: Publish to crates.io
-    # Dilewati sementara karena CARGO_REGISTRY_TOKEN belum di-set.
-    # Saat siap aktifkan lagi, hapus `if: false` dan buka komentar baris `if:` di bawah:
-    # if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' && needs.build.result == 'success' }}
     if: false
     needs: [build, check-version]
+    # if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -130,11 +128,9 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    # Dilewati sementara karena project belum di-setup di pypi.org.
-    # Saat siap aktifkan lagi, hapus `if: false` dan buka komentar baris `if:` di bawah:
-    # if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' && needs.wheels.result == 'success' && needs.sdist.result == 'success' }}
     if: false
     needs: [wheels, sdist, check-version]
+    # if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.check-version.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
