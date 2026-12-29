@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.4
+## 0.2.7
 
 Rewrite following pyidm 0.58.11.
 
