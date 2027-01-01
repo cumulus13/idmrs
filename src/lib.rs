@@ -140,6 +140,19 @@ pub fn require_com() -> anyhow::Result<()> {
     }
 }
 
+/// Reports how IDM's COM interface resolves on this machine. Sends nothing.
+pub fn diagnose_com() -> anyhow::Result<String> {
+    require_com()?;
+    #[cfg(windows)]
+    {
+        com::diagnose()
+    }
+    #[cfg(not(windows))]
+    {
+        unreachable!("require_com() always fails off Windows")
+    }
+}
+
 /// Sends a link to IDM through COM. `path_to_save` is resolved to an absolute path.
 pub fn send_link(req: &SendLinkRequest) -> anyhow::Result<()> {
     require_com()?;

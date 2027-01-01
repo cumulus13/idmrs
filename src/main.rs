@@ -87,6 +87,9 @@ struct Args {
     /// Agent server: disable the web interface
     #[arg(long)]
     no_webui: bool,
+    /// Check that IDM's COM interface can be used (sends nothing) and exit
+    #[arg(long)]
+    check_com: bool,
     /// Set the web panel password (asked interactively) and exit
     #[arg(long)]
     set_password: bool,
@@ -370,7 +373,9 @@ fn send_local(args: &Args, cfg: &Config, urls: &[String]) -> anyhow::Result<Exit
             Err(_) => failed = true,
         }
     }
-    let Some(watcher) = watcher else { return Ok(ExitCode::SUCCESS) };
+    let Some(watcher) = watcher else {
+        return Ok(if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS });
+    };
     let timeout = (args.timeout > 0).then(|| Duration::from_secs(args.timeout));
     for url in sent {
         let status = watcher.wait_final(url, Some(started), timeout, 10.0, |s| {
@@ -406,6 +411,10 @@ fn run(raw: Vec<String>) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
+    if args.check_com {
+        println!("{}", idmrs::diagnose_com()?.green());
+        return Ok(ExitCode::SUCCESS);
+    }
     if args.set_password || args.reset_password {
         return password(&args, &cfg);
     }
@@ -415,6 +424,10 @@ fn run(raw: Vec<String>) -> anyhow::Result<ExitCode> {
     let urls = expand_urls(&args.urls)?;
     let agent =
         if args.local { None } else { args.agent.clone().filter(|a| !a.is_empty()).or_else(|| cfg.get("AGENT_URL")) };
+    if agent.is_none() && args.agent_token.is_some() {
+        let msg = "--agent-token is ignored: no agent given (-A URL, or config agent:url). Sending to local IDM.";
+        eprintln!("{}", msg.bright_yellow());
+    }
     match agent {
         Some(agent) => send_to_agent(&args, &cfg, &agent, &urls),
         None => send_local(&args, &cfg, &urls),

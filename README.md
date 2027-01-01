@@ -42,6 +42,9 @@ idmrs -A 192.168.1.10:8899 --agent-token SECRET URL -w
 
 `idmrs --help` lists every option.
 
+If a local download fails, `idmrs --check-com` shows how IDM's type library, class and interface resolve,
+without downloading anything. Exit code 1 means a link could not be handed to IDM.
+
 ## Configuration
 
 `idm.ini` next to the executable (see `idm.ini.example`), written with
@@ -147,6 +150,7 @@ fn main() -> anyhow::Result<()> {
 ```
 cargo test
 cargo build && cargo build --example mock_agent
+tests/wine_com.sh                    # runs idmrs.exe against a fake IDM COM server under Wine
 python3 tests/webui.py                # browser test; needs playwright + chromium
 python3 tests/parity.py ../pyidm      # compares with pyidm; needs envdot configset make_colors
 ```

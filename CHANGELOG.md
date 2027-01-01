@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.10
+
+### Fixed
+- **Every local download failed** with `Class not registered (0x80040154)`: the type library GUID was
+  used as the class id. The class and interface are now looked up by name in IDM's type library and
+  called through `ICIDMLinkTransmitter2`, as pyidm does. Affects CLI, library, agent/web panel and Python.
+- A link that could not be handed to IDM now gives exit code 1 (was 0).
+
+### Added
+- `--check-com`: verify IDM's COM interface without sending anything.
+- A warning when `--agent-token` is given without an agent.
+
 ## 0.2.9
 
 Rewrite following pyidm 0.58.11.

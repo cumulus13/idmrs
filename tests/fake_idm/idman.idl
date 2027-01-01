@@ -1,0 +1,39 @@
+/* Stand-in for IDM's idmantypeinfo.tlb: same LIBID and type names; the class and
+ * interface GUIDs are made up on purpose, so idmrs must look them up by name.
+ * -DDUAL builds the interfaces as dual (IDispatch based). */
+import "oaidl.idl";
+
+#ifdef DUAL
+#define BASE IDispatch
+#define ATTR dual
+#else
+#define BASE IUnknown
+#define ATTR oleautomation
+#endif
+
+[uuid(ECF21EAB-3AA8-4355-82BE-F777990001DD), version(1.0)]
+library IDManLib
+{
+    importlib("stdole2.tlb");
+
+    [object, uuid(11111111-2222-3333-4444-555555555501), ATTR]
+    interface ICIDMLinkTransmitter : BASE
+    {
+        [id(1)] HRESULT SendLinkToIDM([in] BSTR url);
+    };
+
+    [object, uuid(11111111-2222-3333-4444-555555555502), ATTR]
+    interface ICIDMLinkTransmitter2 : ICIDMLinkTransmitter
+    {
+        [id(2)] HRESULT SendLinkToIDM2([in] BSTR url, [in] BSTR referrer, [in] BSTR cookie, [in] BSTR data,
+                                       [in] BSTR user, [in] BSTR password, [in] BSTR path, [in] BSTR file,
+                                       [in] long flags, [in] VARIANT reserved1, [in] VARIANT reserved2);
+    };
+
+    [uuid(11111111-2222-3333-4444-555555555503)]
+    coclass CIDMLinkTransmitter
+    {
+        [default] interface ICIDMLinkTransmitter;
+        interface ICIDMLinkTransmitter2;
+    };
+};
